@@ -1,4 +1,4 @@
-import { useState, FormEvent } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -6,26 +6,35 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Shield } from "lucide-react";
-import { login } from "@/lib/auth";
+import { login, register } from "@/lib/api";
 
 export default function Login() {
   const navigate = useNavigate();
+  const [isLogin, setIsLogin] = useState(true);
   const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const handleLogin = async (e: FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setLoading(true);
 
     try {
-      await login(username, password);
-      navigate("/dashboard");
-    } catch (err: any) {
-      setError(err.response?.data?.detail || "Login failed. Please check your credentials.");
+      if (isLogin) {
+        await login(username, password);
+        navigate("/dashboard");
+      } else {
+        await register(username, email, password);
+        // After registration, log in automatically
+        await login(username, password);
+        navigate("/dashboard");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "An error occurred");
     } finally {
       setLoading(false);
     }
@@ -40,19 +49,17 @@ export default function Login() {
               <Shield className="w-8 h-8 text-primary" />
             </div>
           </div>
-          <h1 className="text-2xl font-bold" data-testid="text-title">
-            Smart Community Surveillance
-          </h1>
-          <p className="text-muted-foreground mt-2">Smart Community Surveillance</p>
+          <h1 className="text-2xl font-bold" data-testid="text-title">VigilZone</h1>
+          <p className="text-muted-foreground mt-2">Community Smart Surveillance</p>
         </div>
 
-        <form onSubmit={handleLogin} className="space-y-4">
-          {error && (
-            <div className="bg-destructive/10 text-destructive text-sm p-3 rounded-md">
-              {error}
-            </div>
-          )}
+        {error && (
+          <div className="bg-destructive/10 text-destructive p-3 rounded-md mb-4 text-sm">
+            {error}
+          </div>
+        )}
 
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="username">Username</Label>
             <Input
@@ -63,9 +70,23 @@ export default function Login() {
               onChange={(e) => setUsername(e.target.value)}
               required
               data-testid="input-username"
-              disabled={loading}
             />
           </div>
+
+          {!isLogin && (
+            <div className="space-y-2">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                type="email"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                data-testid="input-email"
+              />
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="password">Password</Label>
@@ -77,50 +98,41 @@ export default function Login() {
               onChange={(e) => setPassword(e.target.value)}
               required
               data-testid="input-password"
-              disabled={loading}
             />
           </div>
 
-          <div className="flex items-center space-x-2">
-            <Checkbox
-              id="remember"
-              checked={rememberMe}
-              onCheckedChange={(checked) => setRememberMe(checked as boolean)}
-              data-testid="checkbox-remember"
-              disabled={loading}
-            />
-            <Label htmlFor="remember" className="text-sm font-normal cursor-pointer">
-              Remember me
-            </Label>
-          </div>
+          {isLogin && (
+            <div className="flex items-center space-x-2">
+              <Checkbox
+                id="remember"
+                checked={rememberMe}
+                onCheckedChange={(checked) => setRememberMe(checked as boolean)}
+                data-testid="checkbox-remember"
+              />
+              <Label htmlFor="remember" className="text-sm font-normal cursor-pointer">
+                Remember me
+              </Label>
+            </div>
+          )}
 
-          <Button 
-            type="submit" 
-            className="w-full" 
-            data-testid="button-login"
-            disabled={loading}
-          >
-            {loading ? "Logging in..." : "Login"}
+          <Button type="submit" className="w-full" disabled={loading} data-testid="button-login">
+            {loading ? "Please wait..." : isLogin ? "Login" : "Register"}
           </Button>
 
           <div className="flex justify-between text-sm">
             <button 
               type="button" 
               className="text-primary hover:underline px-1 rounded" 
+              onClick={() => { setIsLogin(!isLogin); setError(""); }}
               data-testid="link-register"
-              onClick={() => navigate("/signup")}
-              disabled={loading}
             >
-              Register
+              {isLogin ? "Register" : "Back to Login"}
             </button>
-            <button 
-              type="button" 
-              className="text-primary hover:underline px-1 rounded" 
-              data-testid="link-forgot-password"
-              disabled={loading}
-            >
-              Forgot password?
-            </button>
+            {isLogin && (
+              <button type="button" className="text-primary hover:underline px-1 rounded" data-testid="link-forgot-password">
+                Forgot password?
+              </button>
+            )}
           </div>
         </form>
 

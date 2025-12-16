@@ -1,50 +1,115 @@
-import axios, { type AxiosRequestHeaders } from "axios";
+const API_BASE = import.meta.env.VITE_API_BASE ?? "/api";
 
-const API_BASE = process.env.REACT_APP_API_BASE ?? "http://localhost:8000/api";
-const TENANT_ID = process.env.REACT_APP_TENANT_ID ?? "";
+// Get access token from localStorage
+const getAccessToken = () => localStorage.getItem('access_token');
 
-console.log("[API] BASE =", API_BASE);
-console.log("[API] TENANT_ID =", TENANT_ID || "(empty!)");
-
-export const api = axios.create({ baseURL: API_BASE,  });
-
-// set default tenant header safely (no casting issues)
-if (TENANT_ID) {
-  api.defaults.headers.common["X-Tenant-ID"] = TENANT_ID;
-}
-
-let accessToken: string | null = localStorage.getItem("accessToken");
-export function setAccessToken(t: string | null) {
-  accessToken = t;
-  if (t) localStorage.setItem("accessToken", t);
-  else localStorage.removeItem("accessToken");
-}
-
-// request: add headers
-api.interceptors.request.use((config) => {
-  const headers = (config.headers ?? {}) as AxiosRequestHeaders;
-  if (TENANT_ID) headers["X-Tenant-ID"] = TENANT_ID;
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-  config.headers = headers;
-  return config;
-});
-
-// response: try refresh once on 401
-api.interceptors.response.use(
-  (r) => r,
-  async (err) => {
-    if (err.response?.status === 401 && !err.config._retry) {
-      err.config._retry = true;
-      try {
-        const rt = localStorage.getItem("refreshToken");
-        if (!rt) throw new Error("no refresh");
-        const { data } = await axios.post(`${API_BASE}/auth/refresh/`, { refresh: rt });
-        setAccessToken(data.access);
-        return api(err.config);
-      } catch {
-        setAccessToken(null);
-      }
+// Refresh token function
+async function refreshAccessToken(): Promise<string | null> {
+  const refreshToken = localStorage.getItem('refresh_token');
+  if (!refreshToken) return null;
+  
+  try {
+    const response = await fetch(`${API_BASE}/auth/token/refresh/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh: refreshToken }),
+    });
+    
+    if (response.ok) {
+      const data = await response.json();
+      localStorage.setItem('access_token', data.access);
+      return data.access;
     }
-    throw err;
+  } catch (error) {
+    console.error('Token refresh failed:', error);
   }
-);
+  
+  // Clear tokens on failure
+  localStorage.removeItem('access_token');
+  localStorage.removeItem('refresh_token');
+  return null;
+}
+
+export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const url = path.startsWith("http") ? path : `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
+  
+  let accessToken = getAccessToken();
+  
+  const makeRequest = async (token: string | null) => {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...(init?.headers as Record<string, string>),
+    };
+    
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+    
+    return fetch(url, {
+      ...init,
+      headers,
+    });
+  };
+  
+  let response = await makeRequest(accessToken);
+  
+  // If unauthorized, try to refresh token
+  if (response.status === 401 && accessToken) {
+    const newToken = await refreshAccessToken();
+    if (newToken) {
+      response = await makeRequest(newToken);
+    }
+  }
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(errorText || response.statusText);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return (await response.json()) as T;
+}
+
+// Auth specific functions
+export async function login(username: string, password: string) {
+  const response = await fetch(`${API_BASE}/auth/token/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.detail || 'Login failed');
+  }
+  
+  const data = await response.json();
+  localStorage.setItem('access_token', data.access);
+  localStorage.setItem('refresh_token', data.refresh);
+  return data;
+}
+
+export async function register(username: string, email: string, password: string) {
+  const response = await fetch(`${API_BASE}/auth/register/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, email, password }),
+  });
+  
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.detail || JSON.stringify(error) || 'Registration failed');
+  }
+  
+  return response.json();
+}
+
+export function logout() {
+  localStorage.removeItem('access_token');
+  localStorage.removeItem('refresh_token');
+  window.location.href = '/';
+}
+
